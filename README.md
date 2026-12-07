@@ -39,7 +39,7 @@
    trading-agent scan
    ```
 
-   `scan` lists what setup could find (AI tools, key names, other apps' MCP settings, local model ports). It prints names only, never values. To do that it starts your login shell, runs `--version` on any AI CLI it finds, reads other apps' MCP config files and checks a few local ports; see [what stays on your machine](#what-stays-on-your-machine).
+   `scan` lists what setup could find (AI tools, key names, other apps' MCP settings, local model ports). It prints names only, never values. To do that it looks for AI CLIs on your `PATH` without running them, starts your login shell to see which key names only your shell startup files set, reads other apps' MCP config files and checks a few local ports; see [what stays on your machine](#what-stays-on-your-machine).
 
 3. Run the wizard:
 
@@ -87,7 +87,7 @@ The broker list comes from [awesome-broker-mcp](https://github.com/mphinance/awe
 ## What stays on your machine
 
 - **Keys** are written by this tool into the new profile's `.env` file (mode 0600) and nowhere else. `config.yaml` holds only `${NAME}` references. Mode 0600 stops other user accounts, not the agent: Hermes loads that file, the agent runs as you, and the broker connector you pick receives the keys you list for it. Details and removal: [Keys](docs/KEYS.md).
-- **Detection is by name.** Setup reports that something exists (a CLI, a key called `OPENROUTER_API_KEY`), never its value. Setup uses a key it finds only after you say yes for that one use. To look, `scan` starts your login shell (which runs your shell startup files), runs `--version` on AI CLIs it finds, reads the MCP config files of Claude Code, Claude Desktop and other apps for server and variable names, and connects to a few loopback ports. It sends nothing over the network.
+- **Detection is by name.** Setup reports that something exists (a CLI, a key called `OPENROUTER_API_KEY`), never its value. Setup uses a key it finds only after you say yes for that one use. To look, `scan` checks your `PATH` and a few install folders for AI CLIs without running them, starts your login shell (which runs your shell startup files) only to see which key names it sets, reads the MCP config files of Claude Code, Claude Desktop and other apps for server and variable names, and connects to a few loopback ports. It sends nothing over the network.
 - **Setup works offline.** A check that needs the internet says "Needs internet" and is listed under "Left to finish later". Once you use the agent, Hermes talks to the AI and broker services you picked, and a broker connector that runs through `uvx` or `npx` may download its code from the network.
 - **Export and import do not carry keys on purpose, and the check is best effort.** A bundle is a file you move yourself; it is not encrypted, and a key hidden in a memory in an unusual form can still ship. Read what you export. See [Moving](docs/MOVING.md).
 - **A profile is not a security sandbox.** It separates settings and data. The agent runs with your user account's file access, so it can read the profile's `.env` and any other file you can.

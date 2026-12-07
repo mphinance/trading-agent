@@ -211,3 +211,91 @@ def test_path_exists_error_isolated_to_one_source(tmp_path):
     assert f.state == "unreadable"
     assert any(x.id == "mcp:claude-desktop:tradier" and x.state == "present" for x in findings)
     assert "sk-LEAK" not in repr(findings)
+
+
+# ---- Gemini CLI (~/.gemini/settings.json, mcpServers) and OpenCode (~/.config/opencode/opencode.json, mcp) ----
+
+import dataclasses
+import json
+
+GEMINI = json.dumps({
+    "theme": "dark", "apiKey": "sk-LEAK-gemini",
+    "mcpServers": {
+        "alpaca": {"command": "uvx", "args": ["alpaca-mcp-server", "--key", "sk-LEAK-arg"],
+                   "env": {"ALPACA_API_KEY": "sk-LEAK-env"}, "cwd": "/srv/x"},
+        "sse": {"url": "https://user:sk-LEAK-pw@sse.example.com/sse?token=sk-LEAK-q"},
+        "streamy": {"httpUrl": "https://mcp.example.com/mcp", "headers": {"Authorization": "Bearer sk-LEAK-h"}},
+    },
+})
+OPENCODE = json.dumps({
+    "$schema": "https://opencode.ai/config.json", "provider": {"x": {"options": {"apiKey": "sk-LEAK-oc"}}},
+    "mcp": {
+        "broker": {"type": "local", "command": ["/home/u/bin/uvx", "broker-mcp", "--token", "sk-LEAK-arg"],
+                   "environment": {"BROKER_TOKEN": "sk-LEAK-env"}, "enabled": True},
+        "remote": {"type": "remote", "url": "https://mcp.example.org/mcp?k=sk-LEAK-q",
+                   "headers": {"X-Api-Key": "sk-LEAK-h"}},
+    },
+})
+
+
+def _source(key):
+    return next(s for s in mcp_files.SOURCES if s.key == key)
+
+
+def test_gemini_cli_and_opencode_sources_are_registered_with_their_paths(tmp_path):
+    p = FakePlatform(tmp_path)
+    assert _source("gemini-cli").path(p) == tmp_path / ".gemini" / "settings.json"
+    assert _source("opencode").path(p) == tmp_path / ".config" / "opencode" / "opencode.json"
+    assert _source("gemini-cli").fmt == "json" and _source("opencode").fmt == "opencode"
+
+
+@pytest.mark.parametrize("key,path", [("gemini-cli", ".gemini/settings.json"),
+                                      ("opencode", ".config/opencode/opencode.json")])
+def test_gemini_cli_and_opencode_stay_unread_until_verified(tmp_path, key, path):
+    p = FakePlatform(tmp_path, files={tmp_path / path: GEMINI if key == "gemini-cli" else OPENCODE})
+    findings = detect_mcp_entries(p)
+    assert next(f for f in findings if f.id == f"mcp:{key}").state == "absent"
+    assert "read_text" not in p.calls and "LEAK" not in repr(findings)
+
+
+def test_gemini_cli_settings_parse_names_only():
+    entries = {e.server: e for e in parse_mcp_config(GEMINI)}
+    assert set(entries) == {"alpaca", "sse", "streamy"}
+    assert entries["alpaca"].transport == "stdio" and entries["alpaca"].command == "uvx"
+    assert entries["alpaca"].env_names == ("ALPACA_API_KEY",)
+    assert entries["sse"].transport == "http" and entries["sse"].url_host == "sse.example.com"
+    assert entries["streamy"].transport == "streamable-http" and entries["streamy"].url_host == "mcp.example.com"
+    assert entries["streamy"].header_names == ("Authorization",)
+    assert "LEAK" not in repr(entries)
+
+
+def test_opencode_config_parse_names_only():
+    entries = {e.server: e for e in parse_mcp_config(OPENCODE, "opencode")}
+    assert set(entries) == {"broker", "remote"}
+    assert entries["broker"].transport == "stdio" and entries["broker"].command == "uvx"
+    assert entries["broker"].env_names == ("BROKER_TOKEN",)
+    assert entries["remote"].transport == "http" and entries["remote"].url_host == "mcp.example.org"
+    assert entries["remote"].header_names == ("X-Api-Key",)
+    assert "LEAK" not in repr(entries)
+    assert parse_mcp_config(OPENCODE) == []           # the mcpServers reader ignores OpenCode's `mcp`
+
+
+@pytest.mark.parametrize("key,path,servers", [
+    ("gemini-cli", ".gemini/settings.json", {"alpaca", "sse", "streamy"}),
+    ("opencode", ".config/opencode/opencode.json", {"broker", "remote"}),
+])
+def test_gemini_cli_and_opencode_scan_once_verified(tmp_path, monkeypatch, key, path, servers):
+    monkeypatch.setattr(mcp_files, "SOURCES", (dataclasses.replace(_source(key), verified=True),))
+    p = FakePlatform(tmp_path, files={tmp_path / path: GEMINI if key == "gemini-cli" else OPENCODE})
+    findings = detect_mcp_entries(p)
+    assert {f.names[0] for f in findings} == servers
+    assert all(f.state == "present" and f.id.startswith(f"mcp:{key}:") for f in findings)
+    assert "LEAK" not in repr(findings) and set(p.calls) <= ALLOWED
+
+
+def test_opencode_jsonc_comments_are_unreadable_not_an_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(mcp_files, "SOURCES", (dataclasses.replace(_source("opencode"), verified=True),))
+    text = '{ // sk-LEAK-comment\n "mcp": {} }'
+    p = FakePlatform(tmp_path, files={tmp_path / ".config/opencode/opencode.json": text})
+    (f,) = detect_mcp_entries(p)
+    assert f.state == "unreadable" and "LEAK" not in repr(f)

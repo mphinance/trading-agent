@@ -52,6 +52,8 @@ mcp:claude-desktop | mcp-entry | absent |
 mcp:cursor | mcp-entry | absent |
 mcp:vscode | mcp-entry | absent |
 mcp:codex | mcp-entry | absent |
+mcp:gemini-cli | mcp-entry | absent |
+mcp:opencode | mcp-entry | absent |
 cli:claude | ai-cli | absent | claude
 cli:codex | ai-cli | absent | codex
 cli:gemini | ai-cli | absent | gemini

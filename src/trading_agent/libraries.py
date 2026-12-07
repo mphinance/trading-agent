@@ -11,9 +11,10 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
 
 import yaml
+
+from trading_agent import urlguard
 
 _FILES = ("skills.yaml", "tools.yaml")
 _KINDS = ("skills", "tool")
@@ -53,17 +54,8 @@ def _str(lib_id: str, fname: str, v: object) -> str:
 
 
 def _https_url_ok(url: str) -> bool:
-    """True for a plain https URL: no whitespace or control chars, no userinfo, valid port, sane host."""
-    if any(c.isspace() or not c.isprintable() for c in url):
-        return False
-    try:
-        parts = urlsplit(url)
-        _ = parts.port
-        host = parts.hostname
-    except ValueError:
-        return False
-    return (parts.scheme == "https" and bool(parts.netloc) and bool(host) and len(host) <= 253
-            and parts.username is None and parts.password is None)
+    """True for a plain https URL: no userinfo, query or fragment, valid port, sane host (trading_agent.urlguard)."""
+    return urlguard.url_ok(url, https_only=True)
 
 
 def _build(raw: object, where: str) -> Library:

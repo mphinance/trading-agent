@@ -20,7 +20,6 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Literal, Mapping
-from urllib.parse import urlsplit
 
 import yaml
 
@@ -29,6 +28,7 @@ from trading_agent.profile.hermes_cli import (
 )
 from trading_agent.profile.receipt import Receipt
 from trading_agent.platform import RunResult
+from trading_agent import urlguard
 from trading_agent.secrets import SecretStore, check_secret, redact_patterns, scrub
 
 __all__ = ["AiChoice", "BrokerChoice", "WritePlan", "ProfileExists", "WriteError", "ForbiddenHermesArgs",
@@ -103,30 +103,15 @@ def _check_env_name(name: str) -> None:
         raise ValueError("invalid environment variable name (expected [A-Z_][A-Z0-9_]*)")
 
 
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
-URL_MAX = 512
+URL_MAX = urlguard.URL_MAX
 
 
 def _check_http_url(url: Any, *, what: str) -> str:
-    """https, or http to loopback only. ASCII printable only (no whitespace, control or bidi characters),
-    at most 512 characters, no credentials, query or fragment. Messages never echo the URL."""
-    if not isinstance(url, str) or not url or len(url) > URL_MAX:
-        raise ValueError(f"{what}: invalid URL")
-    if "\\" in url or any(c.isspace() or not c.isprintable() or ord(c) > 126 for c in url):
-        raise ValueError(f"{what}: invalid URL")
+    """https, or http to loopback only (see trading_agent.urlguard). Messages never echo the URL."""
     try:
-        parts = urlsplit(url)
-        _ = parts.port
-    except ValueError:
-        raise ValueError(f"{what}: invalid URL") from None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError(f"{what}: URL must be http or https")
-    if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
-        raise ValueError(f"{what}: plain http is only allowed to this computer (127.0.0.1, ::1, localhost)")
-    if parts.username is not None or parts.password is not None:
-        raise ValueError(f"{what}: URL must not carry credentials")
-    if parts.query or parts.fragment:
-        raise ValueError(f"{what}: URL must not carry a query or fragment")
+        urlguard.check_url(url)
+    except urlguard.UrlRejected as exc:
+        raise ValueError(f"{what}: {exc}") from None
     return url
 
 

@@ -59,13 +59,18 @@ def _names(obj: object) -> tuple[str, ...]:
 
 
 def _entry(name: str, raw: object) -> McpEntry | None:
+    """An ``mcpServers`` entry (Claude Code, Claude Desktop, Gemini CLI). Gemini CLI names a streamable
+    HTTP server's address ``httpUrl`` and an SSE one's ``url``."""
     if not isinstance(raw, dict):
         return None
     command = _basename(raw.get("command"))
-    host = _host(raw.get("url"))
+    http_url = _host(raw.get("httpUrl"))
+    host = _host(raw.get("url")) or http_url
     declared = raw.get("type", raw.get("transport"))
     if isinstance(declared, str) and declared.lower() in _TRANSPORTS:
         transport = declared.lower()
+    elif http_url is not None:
+        transport = "streamable-http"
     elif host is not None:
         transport = "http"
     elif command is not None:
@@ -78,10 +83,32 @@ def _entry(name: str, raw: object) -> McpEntry | None:
     )
 
 
-def parse_mcp_config(text: str) -> list[McpEntry]:
+def _opencode_entry(name: str, raw: object) -> McpEntry | None:
+    """An OpenCode ``mcp`` entry: ``type`` local (``command`` is an argv LIST, variables in ``environment``)
+    or remote (``url``, ``headers``)."""
+    if not isinstance(raw, dict):
+        return None
+    argv = raw.get("command")
+    command = _basename(argv[0]) if isinstance(argv, list) and argv else _basename(argv)
+    host = _host(raw.get("url"))
+    kind = raw.get("type")
+    if kind == "remote" or (kind is None and host is not None):
+        transport = "http"
+    elif kind == "local" or (kind is None and command is not None):
+        transport = "stdio"
+    else:
+        transport = "unknown"
+    return McpEntry(
+        server=name, transport=transport, command=command, url_host=host,
+        env_names=_names(raw.get("environment")), header_names=_names(raw.get("headers")),
+    )
+
+
+def parse_mcp_config(text: str, fmt: str = "json") -> list[McpEntry]:
     """Extract MCP server entries from a JSON config, keeping names only.
 
-    Reads only top-level `mcpServers` and each `projects.<path>.mcpServers`; the rest
+    ``json``: reads only top-level `mcpServers` and each `projects.<path>.mcpServers`.
+    ``opencode``: reads only top-level `mcp`. The rest
     of the document (accounts, history, tokens) is never copied. Raises McpParseError
     with a fixed message on bad JSON. json.JSONDecodeError carries the whole document in
     `.doc`, so it is never chained or re-raised.
@@ -95,7 +122,13 @@ def parse_mcp_config(text: str) -> list[McpEntry]:
     if failed:
         raise McpParseError("not valid JSON")
     entries: dict[str, McpEntry] = {}
-    if isinstance(doc, dict):
+    if isinstance(doc, dict) and fmt == "opencode":
+        block = doc.get("mcp")
+        for name, raw in (block.items() if isinstance(block, dict) else ()):
+            entry = _opencode_entry(str(name), raw)
+            if entry is not None:
+                entries.setdefault(entry.server, entry)
+    elif isinstance(doc, dict):
         blocks = [doc.get("mcpServers")]
         projects = doc.get("projects")
         if isinstance(projects, dict):
@@ -116,7 +149,7 @@ class _Source:
     key: str
     label: str
     path: Callable[[Platform], Path]
-    fmt: str  # "json" or "toml"
+    fmt: str  # "json" (mcpServers), "opencode" (mcp) or "toml"
     verified: bool  # False: location is UNVERIFIED, report absent, touch nothing
 
 
@@ -129,6 +162,13 @@ SOURCES: tuple[_Source, ...] = (
     _Source("vscode", "VS Code",
             lambda p: p.config_home() / "Code" / "User" / "mcp.json", "json", False),  # UNVERIFIED
     _Source("codex", "Codex CLI", lambda p: p.home() / ".codex" / "config.toml", "toml", False),  # UNVERIFIED
+    # UNVERIFIED: user-level settings file and `mcpServers` key (command/args/env, url for SSE, httpUrl for
+    # streamable HTTP, headers) as recalled from the Gemini CLI docs; not checked against them or a real install.
+    _Source("gemini-cli", "Gemini CLI", lambda p: p.home() / ".gemini" / "settings.json", "json", False),
+    # UNVERIFIED: global config path and `mcp` key (type local with an argv list and `environment`, type
+    # remote with url and headers) as recalled from the OpenCode docs. A .jsonc file (comments) is not read.
+    _Source("opencode", "OpenCode",
+            lambda p: p.config_home() / "opencode" / "opencode.json", "opencode", False),
 )
 
 
@@ -152,7 +192,7 @@ def _scan(platform: Platform, src: _Source) -> list[Finding]:
         return [_status(src, "config location could not be checked", "unreadable")]
     if not exists:
         return [_status(src, "no config file", "absent")]
-    if src.fmt != "json":
+    if src.fmt not in ("json", "opencode"):
         return [_status(src, "TOML config not supported yet", "unreadable")]
     read_failed = False
     text = ""
@@ -163,7 +203,7 @@ def _scan(platform: Platform, src: _Source) -> list[Finding]:
     if read_failed:
         return [_status(src, "config file could not be read", "unreadable")]
     try:
-        entries = parse_mcp_config(text)
+        entries = parse_mcp_config(text, src.fmt)
     except McpParseError:
         return [_status(src, "config file is not valid JSON", "unreadable")]
     finally:

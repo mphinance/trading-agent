@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from fakes import FakePlatform
 from trading_agent.detect.binaries import AI_CLIS, detect_ai_clis
-from trading_agent.platform import RunResult
 
 
 def by_name(findings, name):
@@ -28,33 +27,53 @@ def test_cli_missing_lists_looked_in(tmp_path):
         assert frag in f.where
 
 
-def test_version_run_uses_empty_env(tmp_path):
-    calls = []
-
-    class P(FakePlatform):
-        def run(self, argv, *, timeout, env=None, stdin=None):
-            calls.append((list(argv), timeout, env))
-            if "--version" in argv:
-                return RunResult(0, "claude 1.2.3\nextra\n", "", False)
-            return RunResult(1, "", "", False)
-
-    p = P(tmp_path, which_map={"claude": "/usr/bin/claude"})
-    f = by_name(detect_ai_clis(p), "claude")
-    ver = [c for c in calls if "--version" in c[0]]
-    assert len(ver) == 1
-    assert ver[0][2] == {} and ver[0][1] == 3
-    assert "claude 1.2.3" in f.what and "extra" not in f.what
+def test_scan_runs_nothing(tmp_path):
+    """Presence only: no login shell, no `--version`, no process at all."""
+    exe = tmp_path / ".local" / "bin" / "codex"
+    p = FakePlatform(tmp_path, environ={"SHELL": "/bin/bash"}, which_map={"claude": "/usr/bin/claude"},
+                     files={exe: ""})
+    findings = detect_ai_clis(p)
+    assert p.run_calls == [] and "run" not in p.calls
+    assert by_name(findings, "claude").where == "/usr/bin/claude"
+    assert by_name(findings, "codex").where == str(exe)
 
 
-def test_login_shell_lookup_nonzero_exit_keeps_path(tmp_path):
-    p = FakePlatform(tmp_path, run_results=[RunResult(1, "/opt/x/bin/claude\n", "", False)])
-    f = by_name(detect_ai_clis(p), "claude")
-    assert f.state == "present" and f.where == "/opt/x/bin/claude"
+def test_found_cli_has_no_version_and_says_not_tested(tmp_path):
+    f = by_name(detect_ai_clis(FakePlatform(tmp_path, which_map={"claude": "/usr/bin/claude"})), "claude")
+    assert f.what == "claude CLI (found, not tested)"
 
 
-def test_login_shell_noise_is_filtered(tmp_path):
-    p = FakePlatform(tmp_path, run_results=[RunResult(0, "alias claude='x'\nwelcome\n", "", False)])
-    assert by_name(detect_ai_clis(p), "claude").state == "absent"
+def test_path_wins_over_known_dirs(tmp_path):
+    exe = tmp_path / ".local" / "bin" / "gemini"
+    p = FakePlatform(tmp_path, which_map={"gemini": "/usr/local/bin/gemini"}, files={exe: ""})
+    assert by_name(detect_ai_clis(p), "gemini").where == "/usr/local/bin/gemini"
+
+
+def test_missing_cli_no_longer_claims_a_login_shell_lookup(tmp_path):
+    f = by_name(detect_ai_clis(FakePlatform(tmp_path)), "agy")
+    assert "login shell" not in f.where and f.where.startswith("Looked in: PATH")
+
+
+def test_linux_which_walks_only_absolute_path_entries(tmp_path, monkeypatch):
+    """The real PATH walk: an executable regular file with exactly the name, relative entries skipped."""
+    import os
+    from trading_agent.platform import LinuxPlatform
+    good, rel = tmp_path / "bin", tmp_path / "cwd"
+    good.mkdir()
+    rel.mkdir()
+    (good / "gemini").write_text("#!/bin/sh\n")
+    (good / "gemini").chmod(0o755)
+    (good / "codex").write_text("not executable")
+    (good / "codex").chmod(0o644)
+    (good / "claude").mkdir()                       # a directory is not a CLI
+    (rel / "agy").write_text("#!/bin/sh\n")
+    (rel / "agy").chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", os.pathsep.join(["cwd", str(good)]))
+    lp = LinuxPlatform()
+    assert lp.which("gemini") == good / "gemini"
+    assert lp.which("codex") is None and lp.which("claude") is None
+    assert lp.which("agy") is None                  # only in a relative PATH entry
 
 
 def test_nvm_glob_found(tmp_path):
@@ -75,17 +94,6 @@ def test_oserror_never_aborts(tmp_path):
     findings = detect_ai_clis(P(tmp_path))
     assert [f.names[0] for f in findings] == list(AI_CLIS)
     assert all(f.state == "absent" for f in findings)
-
-
-def test_version_capped_and_sanitized(tmp_path):
-    class P(FakePlatform):
-        def run(self, argv, *, timeout, env=None, stdin=None):
-            if "--version" in argv:
-                return RunResult(0, "v" + "9" * 500 + "\x1b[31m", "", False)
-            return RunResult(0, "", "", False)
-
-    f = by_name(detect_ai_clis(P(tmp_path, which_map={"agy": "/bin/agy"})), "agy")
-    assert len(f.what) < 100 and "\x1b" not in f.what
 
 
 def test_ai_cli_findings_are_reference_only(tmp_path):

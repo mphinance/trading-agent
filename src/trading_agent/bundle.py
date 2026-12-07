@@ -55,7 +55,7 @@ from trading_agent.profile import writer as W
 from trading_agent.profile.hermes_cli import ForbiddenHermesArgs, HermesCli, validate_profile_name
 from trading_agent.profile.receipt import Receipt
 from trading_agent.secrets import (
-    _BEARER, _SENSITIVE_NAME, _SK_KEY, _TOKENISH, _URL_PARAM, SecretStore, check_secret, redact_patterns, scrub,
+    SecretStore, check_secret, redact_patterns, scrub,
 )
 from trading_agent.wizard import screens as S
 from trading_agent.wizard.io import BACK_INPUT, IO, Option
@@ -105,6 +105,13 @@ _DENY_NAMES = frozenset({"PATH", "HOME", "SHELL", "USER", "LOGNAME", "PWD", "TMP
 _DENY_PREFIXES = ("LD_", "DYLD_", "PYTHON", "XDG_", "GIT_", "UV_", "PIP_", "NPM_CONFIG", "LC_", "HERMES_", "MALLOC_")
 
 # High-confidence token shapes: a hit is a HARD refusal (redact_patterns' sk- and Bearer rules, plus these).
+# Detection only (search, never substitution); these were redact_patterns' regexes before it became a
+# linear scanner, kept here verbatim so the export refusal rules did not change with it.
+_SK_KEY = re.compile(r"\bsk-[A-Za-z0-9][A-Za-z0-9_\-]{7,}")
+_BEARER = re.compile(r"(?i)\b(bearer|basic|token)\s+([A-Za-z0-9._~+/=\-]{8,})")
+_URL_PARAM = re.compile(r"([?&#;])([A-Za-z0-9_.%\-]+)=([^&;\s#\"']+)")
+_SENSITIVE_NAME = ("token", "key", "secret", "sig", "auth", "passw", "pwd", "credential", "access")
+_TOKENISH = re.compile(r"[A-Za-z0-9_.~+/\-]{16,}")
 _PEM = re.compile(r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----")
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
 _VENDOR = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}"

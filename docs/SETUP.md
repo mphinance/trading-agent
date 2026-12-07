@@ -86,7 +86,7 @@ cli:claude | ai-cli | absent | claude
 ai-local:ollama | ai-local | absent | ollama
 ```
 
-The excerpt above is shortened: a real run prints about 55 lines, one per thing it looked for (mostly `absent` on a clean machine): where, kind, present or absent, name. The full output is [scan.txt](transcripts/scan.txt); `trading-agent scan --json` prints the same as JSON. To find CLIs and shell-only variables, `scan` starts your login shell (so your shell startup files run) and runs `--version` on any AI CLI it finds. It reads the MCP config files of other apps (Claude Code, Claude Desktop) for server and variable names, and tries a few loopback ports. It sends nothing over the network.
+The excerpt above is shortened: a real run prints about 55 lines, one per thing it looked for (mostly `absent` on a clean machine): where, kind, present or absent, name. The full output is [scan.txt](transcripts/scan.txt); `trading-agent scan --json` prints the same as JSON. To find AI CLIs, `scan` checks your `PATH` and a few install folders and runs nothing. To find variables set only by your shell startup files, it starts your login shell (so those files run) and reads names only. It reads the MCP config files of other apps (Claude Code, Claude Desktop) for server and variable names, and tries a few loopback ports. It sends nothing over the network.
 
 Run the wizard. Flags are optional:
 

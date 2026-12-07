@@ -1,18 +1,16 @@
+"""Which AI CLIs are installed. Presence only: nothing is run during a scan.
+
+The presence-only approach follows the TraderMatrix Desktop app (Apache-2.0, see THIRD_PARTY.md).
+"""
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from trading_agent.findings import Finding
 from trading_agent.platform import Platform
 
-# Fixed allow-list. Names are written into a shell script, so nothing else is ever accepted.
+# Fixed allow-list: only these exact names are ever looked up.
 AI_CLIS: tuple[str, ...] = ("claude", "codex", "gemini", "agy")
-
-_VERSION_TIMEOUT = 3
-_LOOKUP_TIMEOUT = 5
-_VERSION_MAX = 40
-_PRINTABLE = re.compile(r"[^\x20-\x7e]")
 
 
 def known_binary_dirs(platform: Platform) -> list[Path]:
@@ -53,29 +51,14 @@ def _exists(platform: Platform, path: Path) -> bool:
         return False
 
 
-def _login_shell_lookup(platform: Platform, name: str) -> Path | None:
-    """`command -v NAME` in a login shell. Its exit status is ignored (nonzero when missing);
-    stdout is filtered to a single absolute path."""
+def _locate(platform: Platform, name: str, dirs: list[Path]) -> Path | None:
+    """Presence only, and nothing is run: PATH first (``platform.which`` walks the absolute PATH entries
+    for an executable regular file with exactly this name), then the known install directories.
+
+    Never a login shell (``$SHELL -lc`` would run the user's shell startup files) and never ``--version``
+    during a scan: a found CLI is reported as "found, not tested"."""
     if name not in AI_CLIS:
         raise ValueError(f"not an allowed CLI name: {name!r}")
-    try:
-        shell = platform.environ().get("SHELL") or "/bin/sh"
-        result = platform.run([shell, "-lc", f"command -v {name}"], timeout=_LOOKUP_TIMEOUT)
-    except OSError:
-        return None
-    if result.timed_out:
-        return None
-    for line in result.stdout.splitlines():
-        line = line.strip()
-        if line.startswith("/") and "\x00" not in line:
-            return Path(line)
-    return None
-
-
-def _locate(platform: Platform, name: str, dirs: list[Path]) -> Path | None:
-    found = _login_shell_lookup(platform, name)
-    if found is not None:
-        return found
     try:
         on_path = platform.which(name)
     except OSError:
@@ -89,39 +72,24 @@ def _locate(platform: Platform, name: str, dirs: list[Path]) -> Path | None:
     return None
 
 
-def _version(platform: Platform, path: Path) -> str | None:
-    """First line of `--version`, printable ASCII only, capped. Empty environment, 3 s."""
-    try:
-        result = platform.run([str(path), "--version"], timeout=_VERSION_TIMEOUT, env={})
-    except OSError:
-        return None
-    if result.timed_out or result.returncode != 0:
-        return None
-    lines = result.stdout.splitlines()
-    first = _PRINTABLE.sub("", lines[0]).strip() if lines else ""
-    return first[:_VERSION_MAX] or None
-
-
 def detect_ai_clis(platform: Platform) -> list[Finding]:
     dirs = _search_dirs(platform)
     findings: list[Finding] = []
     for name in AI_CLIS:
         try:
             path = _locate(platform, name, dirs)
-            version = _version(platform, path) if path is not None else None
         except Exception:  # one CLI failing never aborts the rest
-            path, version = None, None
+            path = None
         if path is None:
-            looked = ", ".join(["login shell", "PATH", *(str(d) for d in dirs)])
+            looked = ", ".join(["PATH", *(str(d) for d in dirs)])
             findings.append(Finding(
                 id=f"cli:{name}", kind="ai-cli", what=f"{name} CLI (not found)",
                 where=f"Looked in: {looked}", state="absent",
                 names=(name,), reusable="reference-only",
             ))
             continue
-        suffix = f" {version}" if version else ""
         findings.append(Finding(
-            id=f"cli:{name}", kind="ai-cli", what=f"{name} CLI{suffix} (found, not tested)",
+            id=f"cli:{name}", kind="ai-cli", what=f"{name} CLI (found, not tested)",
             where=str(path), state="present", names=(name,), reusable="reference-only",
         ))
     return findings

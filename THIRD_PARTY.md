@@ -1,7 +1,7 @@
 # Third-party libraries and attribution
 
 > [!NOTE]
-> Status: pointer entries only; one lineage question is unresolved. Nothing below is vendored, copied or enabled by default.
+> Status: pointer entries plus one ported design (Apache-2.0, credited below); one lineage question is unresolved. No third-party file is vendored and nothing is enabled by default.
 
 **What this project points at, under which license, and what still needs checking before anything is listed.**
 
@@ -19,6 +19,7 @@ The user picks a library in the setup wizard, and it is installed from the libra
 | [momentum-mcp](#momentum-mcp) | Apache-2.0 | Optional |
 | [awesome-broker-mcp](#awesome-broker-mcp-catalog-generator-input) | CC0 1.0 | Input to the catalog generator only |
 | [Hermes](#hermes-runtime-dependency) | MIT | Runtime dependency, installed separately |
+| [TraderMatrix Desktop patterns](#tradermatrix-desktop-patterns-ported-design) | Apache-2.0 | Built in: three small security patterns, rewritten in Python |
 
 ## alpha-skills (trading subset)
 
@@ -57,6 +58,21 @@ The catalog generator reads the awesome-broker-mcp catalog, licensed CC0 1.0. Br
 ## Hermes (runtime dependency)
 
 Hermes agent, by Nous Research, is MIT licensed. It is a runtime dependency the user installs separately; it is not vendored here.
+
+## TraderMatrix Desktop patterns (ported design)
+
+Three patterns in this tool follow the TraderMatrix Desktop app (Apache-2.0, copyright tradernetwork / TraderMatrix), by way of the ProjectX desk project, whose Python ports say "Ported from TraderMatrix Desktop (Apache-2.0)". The code here was rewritten for this tool; no file was copied.
+
+| Pattern | Where it lives here | What was taken |
+|---|---|---|
+| Linear secret redaction | `src/trading_agent/secrets.py` (`redact_patterns`) | The design: one pass over the characters, no regex engine, each rule reads a run once. The redaction rules themselves are this project's. |
+| Parsed URL guard | `src/trading_agent/urlguard.py` | The rule set: https anywhere, plain http only to a loopback host judged on the parsed host, no userinfo, query or fragment. |
+| Presence-only CLI detection | `src/trading_agent/detect/binaries.py` | The approach: walk absolute PATH entries for an executable file, run nothing during a scan, never start a login shell. |
+
+- License: Apache-2.0. The full text is at https://www.apache.org/licenses/LICENSE-2.0.
+- Attribution: keep this entry, and these modules' docstrings that name the source, in any redistribution.
+- [UNVERIFIED] the public source address of TraderMatrix Desktop, and whether it ships a NOTICE file whose text must be carried here. Check its repository before publishing.
+- [CALL] add a `LICENSES/Apache-2.0.txt` copy if a later change copies code rather than the design; this repository has no `LICENSES` or `NOTICE` file today.
 
 ## Related docs
 

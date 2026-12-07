@@ -463,3 +463,76 @@ def test_redact_patterns_name_value_gaps_are_linear(text):
     t0 = time.perf_counter()
     sec.redact_patterns(text)
     assert time.perf_counter() - t0 < 1.0
+
+
+# ---- linear single-pass redactor: one test per shape, and the cases the old pass-by-pass version got right ----
+
+SHAPES = {
+    "sk-key": ("use sk-abcdef1234567890XYZ now", "sk-abcdef1234567890XYZ"),
+    "bearer": ("Authorization: Bearer abc.def-ghi_jkl123456", "abc.def-ghi_jkl123456"),
+    "basic": ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA=="),
+    "token-scheme": ("Authorization: Token abc123def456ghi", "abc123def456ghi"),
+    "hex-run": ("hash 0123456789abcdef0123456789abcdef end", "0123456789abcdef0123456789abcdef"),
+    "base64-run": ("b64 QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1Njc4OTA end", "QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1Njc4OTA"),
+    "url-userinfo": ("GET https://user:hunter2pw@host.example/path", "user:hunter2pw"),
+    "url-query": ("GET https://h.example/p?api_key=abc123&x=1", "abc123"),
+    "url-fragment": ("GET https://h.example/cb#access_token=zz9short&state=1", "zz9short"),
+    "url-semicolon": ("GET https://h.example/p;api_key=zz9short", "zz9short"),
+    "url-tokenish-value": ("GET https://h.example/p?code=A1b2C3d4E5f6G7h8I9j0", "A1b2C3d4E5f6G7h8I9j0"),
+    "url-nested-param": ("x?redirect_uri=https://app.example/cb?access_token=hunter2Secret!x&state=1", "hunter2Secret!x"),
+    "url-percent-name": ("GET https://h.example/p?api%5Fkey=zz9short", "zz9short"),
+    "env-line": ("OPENAI_API_KEY=QWxhZGRpbjpvcGVuIHNlc2Ft", "QWxhZGRpbjpvcGVuIHNlc2Ft"),
+    "colon-line": ("api_key: shortval", "shortval"),
+    "json-value": ('{"api_key": "abc123def456"}', "abc123def456"),
+    "flag": ("curl --api-key=abc123def456 https://h.example/x", "abc123def456"),
+    "header": ('curl -H "X-Api-Key: abc123def456" https://h.example/x', "abc123def456"),
+    "short-password": ("password=hunter2", "hunter2"),
+}
+
+
+@pytest.mark.parametrize("shape", list(SHAPES))
+def test_linear_redactor_keeps_every_shape(shape):
+    text, gone = SHAPES[shape]
+    out = sec.redact_patterns(text)
+    assert gone not in out and sec.HIDDEN in out
+    assert sec.redact_patterns(out) == out
+
+
+@pytest.mark.parametrize("text,gone", [
+    # one hit must not hide the start of another rule's match
+    (" sk-or-v1-Bearer sk-Basic12", "sk-Basic12"),
+    ("0123456789abcdef0123456789abcdef_api_keyQWxhZGRpbjpvcGVuIHNlc2FtZTEyMY_KEY: x", "QWxhZGRpbjpvcGVuIHNlc2FtZTEy"),
+    # a base64 run that ends, or starts, where another hit is
+    ("QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1=0123456789abcdef0123456789abcdef", "QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1"),
+    ("==0123456789abcdef0123456789abcdef--keyQWxhZGRpbjpvcGVuIHNlc2FtZTEy", "keyQWxhZGRpbjpvcGVuIHNlc2FtZTEy"),
+    # a NAME: value right after a Bearer token that swallowed the previous word
+    ("token QWxhZGRpbjpvcGVuIHNlc2FtZTEyuser:pw@API_KEY:PWDHellosk-@", "PWDHellosk-@"),
+])
+def test_linear_redactor_matches_the_old_pass_by_pass_results(text, gone):
+    assert gone not in sec.redact_patterns(text)
+
+
+def test_auth_scheme_keeps_its_whitespace():
+    assert sec.redact_patterns("Bearer\tabcdefghijkl1234") == "Bearer\t" + sec.HIDDEN
+
+
+def test_redactor_uses_no_regex_engine():
+    import inspect
+    names = ["redact_patterns", "_param_at", "_auth_at", "_env_at", "_sk_at", "_hex_at", "_b64_at",
+             "_scheme_before", "_env_value_plain", "_env_name_sensitive", "_env_name_value", "_tokenish"]
+    for name in names:
+        src = inspect.getsource(getattr(sec, name))
+        assert "re." not in src and "_RE" not in src, name
+
+
+@pytest.mark.parametrize("text", [
+    ("0123456789abcdef" * 2 + "=") * 6000, ("0123456789abcdef" * 2 + "-") * 6000,
+    ("QWxhZGRpbjpvcGVuIHNlc2FtZTEy1234==0123456789abcdef0123456789abcdef") * 3200,
+    ("Bearer " + "a1" * 20 + " ") * 4200, "sk-a1234567" * 18_000, ("?token=" + "A" * 20) * 7500,
+    "a://b@" * 34_000, "API_KEY" + " " * 200_000 + ":x", "a:\"" * 67_000,
+])
+def test_linear_redactor_is_linear_on_hit_heavy_input(text):
+    assert len(text) >= 190_000
+    t0 = time.perf_counter()
+    sec.redact_patterns(text)
+    assert time.perf_counter() - t0 < 1.0
