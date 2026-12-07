@@ -15,6 +15,7 @@
 | 4. Run the wizard | `trading-agent setup` | One new Hermes profile |
 | 5. Undo | `trading-agent undo --profile <profile>` | Deletes the whole profile step 4 made, memories and keys included |
 | 6. Check health (any time) | `trading-agent doctor` | No. Prints PASS, WARN or FAIL per check with the fix command; exits 1 on any FAIL |
+| 7. Pair your phone (optional) | `trading-agent mobile` | Pairs one phone with Hermes; this tool writes no file. Checks that Hermes is running, then runs `hermes pair`, which prints a QR code for the Hermes-Relay app (on Google Play). Cannot scan: `trading-agent mobile --register-code CODE` with the six characters the phone shows |
 
 ## In this doc
 

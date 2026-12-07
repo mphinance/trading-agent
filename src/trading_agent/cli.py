@@ -1,4 +1,4 @@
-"""The ``trading-agent`` command: setup, undo, export, import, catalog build, scan, doctor.
+"""The ``trading-agent`` command: setup, undo, export, import, catalog build, scan, doctor, mobile.
 
 ``main`` never lets a traceback reach the user. Ctrl-C, end of input and a closed pipe each print one plain
 line; any other failure prints one plain line with the exception TYPE only (its text could hold a secret).
@@ -286,6 +286,13 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return doctor.exit_code(checks)
 
 
+def _cmd_mobile(args: argparse.Namespace) -> int:
+    """Pair the phone app by handing over to ``hermes pair``. Starts nothing unless Hermes is reachable."""
+    from trading_agent import mobile
+    return mobile.run(_platform(), mobile.Options(
+        ttl=args.ttl, no_relay=args.no_relay, no_qr=args.no_qr, register_code=args.register_code))
+
+
 # ---------------------------------------------------------------- parser
 
 def _parser() -> argparse.ArgumentParser:
@@ -344,6 +351,21 @@ def _parser() -> argparse.ArgumentParser:
                                    "Exits 1 if any check fails.")
     p.add_argument("--profile", help="profile to check (default: every profile with a setup receipt)")
     p.set_defaults(func=_cmd_doctor)
+
+    from trading_agent.mobile import TTL_CHOICES
+    p = sub.add_parser("mobile", help="pair the Hermes-Relay phone app with this computer's Hermes",
+                       description="Pair the Hermes-Relay phone app (on Google Play) by running `hermes pair`, "
+                                   "which prints a QR code to scan. First checks that Hermes is installed and "
+                                   "that its chat API or relay is running; if not, prints how to start them "
+                                   "and makes no pairing code. Writes no file.")
+    p.add_argument("--ttl", choices=TTL_CHOICES, help="how long the phone stays paired (default: hermes pair's, 30d)")
+    p.add_argument("--no-qr", action="store_true", help="print the connection details as text, no QR code")
+    how = p.add_mutually_exclusive_group()
+    how.add_argument("--no-relay", action="store_true",
+                     help="pair for chat only, when the relay is not running")
+    how.add_argument("--register-code", metavar="CODE",
+                     help="cannot scan: register the six-character code the phone shows instead")
+    p.set_defaults(func=_cmd_mobile)
     return ap
 
 

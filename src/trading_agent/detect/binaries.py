@@ -72,6 +72,15 @@ def _locate(platform: Platform, name: str, dirs: list[Path]) -> Path | None:
     return None
 
 
+def locate_hermes(platform: Platform) -> Path | None:
+    """``hermes`` on PATH, presence only: nothing is run and no login shell is started. PATH only, because the
+    caller goes on to run what is found, and a stray file in a guessed directory must never be run."""
+    try:
+        return platform.which("hermes")
+    except OSError:
+        return None
+
+
 def detect_ai_clis(platform: Platform) -> list[Finding]:
     dirs = _search_dirs(platform)
     findings: list[Finding] = []

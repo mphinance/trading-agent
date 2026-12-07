@@ -16,7 +16,7 @@
 
 | Question | Answer |
 |---|---|
-| What do I run? | `trading-agent setup` (also `undo`, `scan`, `export`, `import`) |
+| What do I run? | `trading-agent setup` (also `undo`, `scan`, `export`, `import`, `doctor`, `mobile`) |
 | What do I need first? | Python 3.11.4 or newer, and Hermes 0.23.0 or newer |
 | What does it change? | One new Hermes profile (`import` makes a `~/.local/bin/<profile>` shortcut; `setup` made none in a test run on Hermes 0.23.1), plus this tool's own progress and receipt files. No other app, no other profile |
 | Where do keys go? | This tool writes them only to the new profile's `.env` file (mode 0600). Hermes and the connectors you pick then use them |
