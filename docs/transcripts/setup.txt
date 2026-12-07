@@ -124,3 +124,4 @@ Left to finish later:
 - Test the Alpaca connection: not tested yet.
 What was created is listed in the setup receipt: <home>/config/trading-agent/receipts/trader.json
 To remove it all, run: trading-agent undo --profile trader
+Optional next step: to use this agent from your phone, run `trading-agent mobile`.

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="772" height="357" viewBox="0 0 772 357" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="772" height="376" viewBox="0 0 772 376" role="img" aria-labelledby="t d">
   <title id="t">Setup finished</title>
   <desc id="d">A dark terminal window ending in You are set up, with the broker choice, who can read each key, what is left to finish later, and the undo command.</desc>
-  <rect x="0" y="0" width="772" height="357" rx="10" fill="#1e1f26"/>
+  <rect x="0" y="0" width="772" height="376" rx="10" fill="#1e1f26"/>
   <rect x="0" y="0" width="772" height="34" rx="10" fill="#2b2d37"/>
   <rect x="0" y="24" width="772" height="10" fill="#2b2d37"/>
   <circle cx="20" cy="17" r="6" fill="#ff5f56"/>
@@ -25,5 +25,6 @@
     <text x="18" y="280" xml:space="preserve">What was created is listed in the setup receipt:</text>
     <text x="18" y="299" xml:space="preserve">  &lt;home&gt;/config/trading-agent/receipts/trader.json</text>
     <text x="18" y="318" xml:space="preserve">To remove it all, run: trading-agent undo --profile trader</text>
+    <text x="18" y="337" xml:space="preserve">Optional next step: to use this agent from your phone, run `trading-agent mobile`.</text>
   </g>
 </svg>

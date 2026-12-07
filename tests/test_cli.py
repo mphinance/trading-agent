@@ -109,6 +109,25 @@ def test_setup_end_to_end_with_shim(world, monkeypatch, capsys):
     assert Receipt.load(world.platform, "trader").profile_name == "trader"
 
 
+def test_setup_success_ends_with_one_line_pointing_at_mobile_and_does_not_run_it(world, monkeypatch, capsys):
+    from trading_agent import mobile
+    monkeypatch.setattr(mobile, "run", lambda *a, **k: pytest.fail("setup must never start pairing itself"))
+    rc, out, err = setup(world, monkeypatch, capsys)
+    assert rc == 0
+    assert out.count(cli.MOBILE_NEXT) == 1 and out.rstrip().splitlines()[-1] == cli.MOBILE_NEXT
+    assert "trading-agent mobile" in cli.MOBILE_NEXT and "\n" not in cli.MOBILE_NEXT
+    assert "?" not in cli.MOBILE_NEXT, "a pointer, not a question"
+    assert "mobile" not in err
+
+
+@pytest.mark.parametrize("lines, then, code", [
+    (HAPPY[:-1], "eof", 1), (HAPPY[:-1], "interrupt", 130), (HAPPY[:3], "eof", 1), ([], "interrupt", 130)])
+def test_an_aborted_setup_does_not_mention_mobile(world, monkeypatch, capsys, lines, then, code):
+    rc, out, err = run_cli(monkeypatch, capsys, ["setup", "--distribution", str(world.dist)], lines, then)
+    assert rc == code
+    assert "trading-agent mobile" not in out + err
+
+
 def test_undo_removes_everything_setup_created(world, monkeypatch, capsys):
     before = {p for p in world.root.rglob("*") if not p.is_dir()}
     assert setup(world, monkeypatch, capsys)[0] == 0

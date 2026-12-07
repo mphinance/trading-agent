@@ -48,6 +48,7 @@ WHICH_EXPORT = "More than one setup receipt exists. Which profile should I expor
 EXPORT_DONE = "Exported {name} to {path}"
 EXPORT_KEYS = "After importing it, add these keys again: {names}."
 IMPORT_FAILED = "The import did not finish: {report}"
+MOBILE_NEXT = "Optional next step: to use this agent from your phone, run `trading-agent mobile`."
 HERMES_GONE = "Hermes is not installed or did not answer, so nothing was done."
 
 
@@ -110,7 +111,10 @@ def _cmd_setup(args: argparse.Namespace) -> int:
     except ResumeConflict as conflict:
         _err(RESUME_CONFLICT.format(old=conflict.old) if conflict.old else RESUME_CONFLICT_ANON)
         return 2
-    return 0 if receipt is not None else 1
+    if receipt is None:
+        return 1
+    print(MOBILE_NEXT)          # a pointer only: nothing is asked and nothing is run
+    return 0
 
 
 def _pick_profile(args: argparse.Namespace, platform, io, none_msg: str = NO_RECEIPT_ANY,
