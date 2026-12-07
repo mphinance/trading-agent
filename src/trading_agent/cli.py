@@ -1,4 +1,4 @@
-"""The ``trading-agent`` command: setup, undo, export, import, catalog build, scan.
+"""The ``trading-agent`` command: setup, undo, export, import, catalog build, scan, doctor.
 
 ``main`` never lets a traceback reach the user. Ctrl-C, end of input and a closed pipe each print one plain
 line; any other failure prints one plain line with the exception TYPE only (its text could hold a secret).
@@ -275,6 +275,17 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    """Read-only checks. Exit 1 if any check FAILs, else 0 (warnings included)."""
+    from trading_agent import doctor
+    if args.profile is not None and not _valid_name(args.profile):
+        _err(BAD_NAME)
+        return 2
+    checks = doctor.run_checks(_platform(), args.profile)
+    print(doctor.render(checks))
+    return doctor.exit_code(checks)
+
+
 # ---------------------------------------------------------------- parser
 
 def _parser() -> argparse.ArgumentParser:
@@ -326,6 +337,13 @@ def _parser() -> argparse.ArgumentParser:
                        description="List what setup could find on this machine. Prints names only, never values.")
     p.add_argument("--json", action="store_true", help="print JSON")
     p.set_defaults(func=_cmd_scan)
+
+    p = sub.add_parser("doctor", help="check Hermes, the profile, .env permissions, MCP config and disk",
+                       description="Read-only health checks. Each prints PASS, WARN or FAIL, with the exact "
+                                   "command to fix anything that is not PASS. Writes nothing, uses no network. "
+                                   "Exits 1 if any check fails.")
+    p.add_argument("--profile", help="profile to check (default: every profile with a setup receipt)")
+    p.set_defaults(func=_cmd_doctor)
     return ap
 
 

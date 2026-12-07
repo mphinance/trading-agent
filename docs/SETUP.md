@@ -14,6 +14,7 @@
 | 3. Look first (optional) | `trading-agent scan` | No |
 | 4. Run the wizard | `trading-agent setup` | One new Hermes profile |
 | 5. Undo | `trading-agent undo --profile <profile>` | Deletes the whole profile step 4 made, memories and keys included |
+| 6. Check health (any time) | `trading-agent doctor` | No. Prints PASS, WARN or FAIL per check with the fix command; exits 1 on any FAIL |
 
 ## In this doc
 

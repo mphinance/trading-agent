@@ -324,7 +324,7 @@ def test_help_works_everywhere_and_mentions_no_secret(world, monkeypatch, capsys
 def test_the_top_level_help_names_every_command(capsys):
     cli.main(["--help"])
     out = capsys.readouterr().out
-    for word in ("setup", "undo", "export", "import", "catalog", "scan"):
+    for word in ("setup", "undo", "export", "import", "catalog", "scan", "doctor"):
         assert word in out
 
 
