@@ -110,5 +110,69 @@
         }
       }
     ]
+  },
+  "public": {
+    "routes": [
+      {
+        "route_id": "local",
+        "kind": "local-command",
+        "maintainer": "official",
+        "install": {
+          "method": "uvx",
+          "command_text": "uvx publicdotcom-mcp-server==0.11.0",
+          "needs": [
+            "python>=3.10",
+            "uv"
+          ]
+        },
+        "auth": {
+          "type": "api-key",
+          "env_vars": [
+            {
+              "name": "PUBLIC_COM_SECRET",
+              "role": "secret",
+              "required": true,
+              "secret": true
+            },
+            {
+              "name": "PUBLIC_COM_ACCOUNT_ID",
+              "role": "other",
+              "required": false,
+              "secret": false
+            },
+            {
+              "name": "PUBLIC_COM_READ_ONLY",
+              "role": "mode-switch",
+              "required": false,
+              "secret": false
+            }
+          ],
+          "key_scope_advice": "Real money: Public has no paper trading, so every order is a live order. Set PUBLIC_COM_READ_ONLY to true to remove the order tools, and consider a separate Public account."
+        },
+        "paper": {
+          "supported": "no",
+          "default": "live",
+          "how_to_enable": "not available. Placing a trade through any MCP client is a real order using real money."
+        },
+        "read_only": {
+          "available": true,
+          "how": "PUBLIC_COM_READ_ONLY=true removes every tool not annotated read-only (opt-in, unset by default)"
+        },
+        "submit": {
+          "can_submit_order": "yes",
+          "confirmation": "client-prompt-only",
+          "confirmation_is_agent_callable": false
+        },
+        "risk_flags": [
+          "pre-1.0",
+          "dedicated-account-advised"
+        ]
+      }
+    ],
+    "wizard": {
+      "selectable": true,
+      "summary_line": "Live money only: Public has no paper trading. Opt in to PUBLIC_COM_READ_ONLY=true to remove the order tools."
+    },
+    "overlay_reviewed_on": "2026-11-20"
   }
 }

@@ -39,7 +39,7 @@ Tick a box only after the maintainer decided it.
 ### Product scope
 
 - [ ] **Risk and terms wording reviewed.** The README, SETUP and KEYS pages carry plain warnings: no trading rules or risk controls, a broker connector can place live orders, not financial advice, the profile `.env` is readable by the agent, bundles are unencrypted. Confirm the wording, and decide whether broker and AI service names in the catalog and wizard need a trademark or terms-of-service review. Detection of signed-in CLIs is detect-only by design; no vendor terms were checked, so that remains [UNVERIFIED].
-- [ ] **More brokers curated.** Only Alpaca and Tradier are installable. Decide whether to curate more overlay entries before launch or ship as is.
+- [ ] **More brokers curated.** Only Alpaca, Tradier and Public.com are installable. Decide whether to curate more overlay entries before launch or ship as is.
 - [ ] **CLI-powered brain follow-up.** A found signed-in AI CLI cannot power the Hermes brain in this version. Decide whether to document it as a known limit or schedule the follow-up.
 - [ ] **Outside-user pass.** Someone who has not seen the project follows [Setup](SETUP.md) on a clean machine and reports where it broke. Until then the README status line stays "not yet used by outside users".
 

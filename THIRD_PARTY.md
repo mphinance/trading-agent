@@ -19,6 +19,7 @@ The user picks a library in the setup wizard, and it is installed from the libra
 | [momentum-mcp](#momentum-mcp) | Apache-2.0 | Optional |
 | [awesome-broker-mcp](#awesome-broker-mcp-catalog-generator-input) | CC0 1.0 | Input to the catalog generator only |
 | [Hermes](#hermes-runtime-dependency) | MIT | Runtime dependency, installed separately |
+| [publicdotcom-mcp-server](#publicdotcom-mcp-server) | Apache-2.0 | Yes, as a broker the wizard can install (pinned, real money only) |
 | [TraderMatrix Desktop patterns](#tradermatrix-desktop-patterns-ported-design) | Apache-2.0 | Built in: three small security patterns, rewritten in Python |
 
 ## alpha-skills (trading subset)
@@ -58,6 +59,15 @@ The catalog generator reads the awesome-broker-mcp catalog, licensed CC0 1.0. Br
 ## Hermes (runtime dependency)
 
 Hermes agent, by Nous Research, is MIT licensed. It is a runtime dependency the user installs separately; it is not vendored here.
+
+## publicdotcom-mcp-server
+
+- Source: https://github.com/PublicDotCom/publicdotcom-mcp-server (Public.com's official MCP server, on PyPI)
+- License: Apache-2.0
+- How it is used: a pointer only. The wizard writes the command `uvx publicdotcom-mcp-server==0.11.0` (stdio, pinned) into the profile's `config.yaml`; `uvx` installs it from PyPI under its own license. Nothing is vendored or copied.
+- Keys (names only): `PUBLIC_COM_SECRET`, optional `PUBLIC_COM_ACCOUNT_ID`, optional `PUBLIC_COM_READ_ONLY`.
+- Public.com has no paper trading. Every order is real money.
+- [UNVERIFIED] that this pinned version resolves on Python 3.11 or newer; to check, run the command in a scratch environment.
 
 ## TraderMatrix Desktop patterns (ported design)
 

@@ -82,7 +82,10 @@ The keys arrow is the one to check: the tool writes keys to one file in the new 
 
 ## Which brokers
 
-The broker list comes from [awesome-broker-mcp](https://github.com/mphinance/awesome-broker-mcp), a CC0 community catalog of broker MCP servers (76 broker entries + 14 aggregators + 4 readme-only = 94 in all). An MCP server is a program that gives the agent a set of tools. Today the wizard installs only Alpaca and Tradier itself (curated entries); the rest are searchable and show "setup details not curated yet". To add or fix an entry, change it in the catalog repository.
+The broker list comes from [awesome-broker-mcp](https://github.com/mphinance/awesome-broker-mcp), a CC0 community catalog of broker MCP servers (76 broker entries + 14 aggregators + 4 readme-only = 94 in all). An MCP server is a program that gives the agent a set of tools. Today the wizard installs only Alpaca, Tradier and Public.com itself (curated entries); the rest are searchable and show "setup details not curated yet". To add or fix an entry, change it in the catalog repository.
+
+> [!WARNING]
+> Public.com has no paper trading: every order through it is a real order with real money. Setup offers `PUBLIC_COM_READ_ONLY=true`, which removes its order tools; it is off unless you choose it.
 
 ## What stays on your machine
 
@@ -101,7 +104,7 @@ The broker list comes from [awesome-broker-mcp](https://github.com/mphinance/awe
 - Paper or live is your per-broker choice, made on that broker's side. The wizard shows the broker's own paper-trading setting but does not force it. Use paper first and read the broker's page.
 - A broker connector is third-party code that runs on your computer or a hosted server, with the keys you give it. This tool does not audit it. Its "Official" or "made by a third party" label is the catalog's own claim, copied from the awesome-broker-mcp catalog and [UNVERIFIED] by this project. Check the broker's own site before you trust a connector with an account.
 - `SOUL.md` is four plain lines for the model: be direct and concise, say when unsure, do not invent data, use only the chosen tools, do not print secrets. It is an instruction to a language model, not an enforced rule.
-- Only brokers with a curated overlay (Alpaca and Tradier) are installable from the wizard in this version. The rest of the catalog is searchable and shows "setup details not curated yet".
+- Only brokers with a curated overlay (Alpaca, Tradier and Public.com) are installable from the wizard in this version. The rest of the catalog is searchable and shows "setup details not curated yet".
 - A signed-in AI CLI (Claude Code, Codex and similar) cannot power the Hermes brain in this version. The wizard says so; pick a local model or an API key. Detection of those CLIs is detect-only: this tool does not read or copy their sign-ins.
 - The broker catalog is a snapshot (each entry shows a last-checked date) and brokers change. Skill libraries you pick are recorded by name only; each has its own license, see [Third-party notices](THIRD_PARTY.md).
 
