@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from core.metrics import metrics
+from vesper.persona import ARYA_SYSTEM
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +140,7 @@ async def generate_candidate_thesis(
         }
 
     system_prompt = (
-        "You are Vesper, an elite quantitative equity and options portfolio manager. "
+        ARYA_SYSTEM + "\n\n"
         "Analyze the provided technical setup, market regime, and scanner signals. "
         "Respond STRICTLY with valid JSON containing:\n"
         '{\n'
