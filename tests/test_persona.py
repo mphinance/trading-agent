@@ -88,6 +88,40 @@ class RenderTests(unittest.TestCase):
         self.assertLessEqual(len(out), 900)
 
 
+class PersonaTextTests(unittest.TestCase):
+    def test_no_em_or_en_dash(self):
+        self.assertNotIn(chr(0x2014), persona.ARYA_SYSTEM)
+        self.assertNotIn(chr(0x2013), persona.ARYA_SYSTEM)
+
+    def test_names_arya_not_sam(self):
+        import re
+        self.assertIn("You are Arya", persona.ARYA_SYSTEM)
+        self.assertIsNone(re.search(r"\bSam\b", persona.ARYA_SYSTEM))
+        self.assertNotIn("Quant Ghost", persona.ARYA_SYSTEM)
+
+    def test_no_slash_commands(self):
+        self.assertNotIn("/td ", persona.ARYA_SYSTEM)
+
+    def test_banned_words_and_no_guarantee_framing(self):
+        t = persona.ARYA_SYSTEM
+        for w in ("recommend", "guaranteed", "risk-free", "can't lose", "sure thing"):
+            self.assertIn(w, t)
+        self.assertIn('Never say a price "will" reach a level', t)
+        self.assertIn("NOT a registered investment adviser", t)
+
+    def test_shape_receipt_and_ai_self_awareness(self):
+        t = persona.ARYA_SYSTEM
+        self.assertIn("A call without a defined invalidation is not a call", t)
+        self.assertIn("THE RECEIPT", t)
+        self.assertIn("You are an AI", t)
+
+    def test_no_room_addressing(self):
+        self.assertNotIn("ADDRESS THE ROOM", persona.ARYA_SYSTEM)
+
+    def test_single_string_constant(self):
+        self.assertIsInstance(persona.ARYA_SYSTEM, str)
+
+
 class PromptTests(unittest.TestCase):
     def test_prompt(self):
         msgs = persona.build_callout_prompt(EVIDENCE)
