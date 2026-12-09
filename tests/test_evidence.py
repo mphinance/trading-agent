@@ -83,11 +83,15 @@ class BuilderTests(unittest.TestCase):
         # whatever is installed on the box. Import failure is a source failure.
         blocked = {"core.td": None, "core.tickertrace": None, "core.macro_regime": None}
         with mock.patch.dict(sys.modules, blocked):
-            with mock.patch.dict(os.environ, {}, clear=False):
+            with mock.patch.dict(os.environ, {}, clear=False), \
+                    mock.patch("vesper.evidence_crowd.http_get_json",
+                               side_effect=OSError("offline")):
+                os.environ.pop("DISCORD_BOT_TOKEN", None)
                 b = build_evidence(["SPY", "QQQ"])
-        self.assertEqual(sorted(b.missing), ["flow", "levels", "macro", "sector"])
+        self.assertEqual(sorted(b.missing),
+                         ["crowd", "desk", "flow", "levels", "macro", "sector"])
         self.assertEqual(b.sections, {})
-        self.assertEqual(len(b.sources), 4)
+        self.assertEqual(len(b.sources), 6)
         self.assertTrue(all(not s.ok for s in b.sources))
         json.dumps(b.to_dict())
 

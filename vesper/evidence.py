@@ -363,7 +363,11 @@ class MacroSource:
 
 
 def default_sources() -> list[Source]:
-    return [LevelsSource(), FlowSource(), SectorSource(), MacroSource()]
+    # Crowd and desk are context, not conviction (see their modules).
+    from vesper.evidence_crowd import CrowdSource
+    from vesper.evidence_desk import DeskSource
+    return [LevelsSource(), FlowSource(), SectorSource(), MacroSource(),
+            CrowdSource(), DeskSource()]
 
 
 # ---------------------------------------------------------------- builder
