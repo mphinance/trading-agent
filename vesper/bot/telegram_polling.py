@@ -39,6 +39,17 @@ DEFAULT_POLL_TIMEOUT = 30
 DEFAULT_ERROR_BACKOFF = 5.0
 
 
+# Prefix-keyed callback hooks (e.g. "co:" for callout Post/Discard taps). A tap
+# whose data starts with a registered prefix goes to its hook and never reaches
+# the order-approval registry. With no hooks registered, behaviour is unchanged.
+_callback_hooks: Dict[str, Any] = {}
+
+
+def register_callback_hook(prefix: str, handler: Any) -> None:
+    """Register an async ``handler(update)`` for callback_query data starting with prefix."""
+    _callback_hooks[prefix] = handler
+
+
 class TelegramPoller:
     """Long-polls Telegram's `getUpdates` and routes updates to the ApprovalRegistry."""
 
@@ -99,6 +110,17 @@ class TelegramPoller:
         message, a different update type) is silently ignored here; the
         caller still advances the offset past it.
         """
+        cb_data = str((update.get("callback_query") or {}).get("data", ""))
+        for prefix, hook in _callback_hooks.items():
+            if cb_data.startswith(prefix):
+                try:
+                    await hook(update)
+                finally:
+                    cb_id = update["callback_query"].get("id")
+                    if cb_id:
+                        await self._answer_callback_query(cb_id)
+                return
+
         from vesper.bot.inbound import approval_registry
 
         has_callback = "callback_query" in update
