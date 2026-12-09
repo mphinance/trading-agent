@@ -1,5 +1,8 @@
 import json
 import unittest
+from datetime import timedelta
+
+from vesper import evidence as ev
 
 from vesper.evidence import build_evidence
 from vesper.evidence_crowd import CrowdSource
@@ -101,6 +104,41 @@ class CrowdTests(unittest.TestCase):
         b = build_evidence(["SPY"], sources=[CrowdSource(fetch=make_fetch(), base="http://x")])
         self.assertIn("crowd", b.sections)
         self.assertIn("crowd", b.stale)  # trader-signals is from 2026-11-20
+
+    def test_old_leg_makes_section_stale_and_is_identifiable(self):
+        now = ev._now()
+        fresh = ev._iso(now - timedelta(seconds=60))
+        old = ev._iso(now - timedelta(days=19))
+        fetch = make_fetch(overrides={
+            "funnel-live": dict(FUNNEL, generated_at=fresh),
+            "sentiment": dict(SENT, generated_at=fresh),
+            "trader-signals": dict(TRADERS, generated_at=old)})
+        src = CrowdSource(fetch=fetch, base="http://x")
+
+        sec, rep = src.fetch(["SPY"])  # direct call, no builder
+        self.assertEqual(rep.as_of, old)
+        self.assertTrue(rep.stale)
+        self.assertEqual(sec["sources"], {"funnel-live": fresh, "sentiment": fresh,
+                                          "trader-signals": old})
+        self.assertIn("trader-signals", rep.detail)
+        self.assertLess(len(json.dumps(sec)), 4000)
+
+        b = build_evidence(["SPY"], sources=[src])
+        self.assertIn("crowd", b.stale)
+        self.assertEqual(b.sources[0].as_of, old)
+
+    def test_all_fresh_is_not_stale(self):
+        fresh = ev._iso(ev._now())
+        fetch = make_fetch(overrides={
+            k: dict(v, generated_at=fresh) for k, v in
+            {"funnel-live": FUNNEL, "sentiment": SENT, "trader-signals": TRADERS}.items()})
+        _, rep = CrowdSource(fetch=fetch, base="http://x").fetch(["SPY"])
+        self.assertFalse(rep.stale)
+
+    def test_failed_leg_not_in_sources(self):
+        sec, rep = self.run_src(fail=("trader-signals",))
+        self.assertNotIn("trader-signals", sec["sources"])
+        self.assertEqual(rep.as_of, "2026-12-09T14:00:00Z")
 
 
 if __name__ == "__main__":

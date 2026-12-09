@@ -37,7 +37,8 @@ import json
 import os
 from typing import Any, Callable
 
-from vesper.evidence import SourceReport, _norm_symbols, _oldest
+from vesper import evidence as _ev
+from vesper.evidence import SourceReport, _iso, _norm_symbols, _oldest, _parse_ts
 
 DEFAULT_BASE = "https://ah.mphinance.com"
 USER_AGENT = "vesper-evidence/1.0"
@@ -149,9 +150,14 @@ def _index_traders(payload: Any, symbols: list[str]) -> tuple[dict[str, list[dic
 class CrowdSource:
     name = "crowd"
 
-    def __init__(self, fetch: Fetch | None = None, base: str | None = None):
+    def __init__(self, fetch: Fetch | None = None, base: str | None = None,
+                 max_age_seconds: int = 900):
         self._fetch = fetch or http_get_json
         self._base = base
+        # Same default as build_evidence. The source labels itself stale so a
+        # direct fetch() caller cannot be handed old data marked fresh; the
+        # builder then re-checks against its own max_age_seconds.
+        self.max_age_seconds = max_age_seconds
 
     def _url(self, endpoint: str) -> str:
         base = self._base or os.environ.get("AH_API_BASE") or DEFAULT_BASE
@@ -161,7 +167,7 @@ class CrowdSource:
         syms = _norm_symbols(symbols)
         failures: list[str] = []
         missing: list[str] = []
-        stamps: list[Any] = []
+        stamps: dict[str, Any] = {}  # endpoint -> its own generated_at
         hot: dict[str, dict] = {}
         sent: dict[str, dict] = {}
         trad: dict[str, list[dict]] = {}
@@ -181,17 +187,17 @@ class CrowdSource:
             idx, disc, ts = _index_hot(p, syms)
             hot.update(idx)
             disclaimer = disc
-            stamps.append(ts)
+            stamps["funnel-live"] = ts
 
         def do_sent(p: Any) -> None:
             idx, ts = _index_sentiment(p, syms)
             sent.update(idx)
-            stamps.append(ts)
+            stamps["sentiment"] = ts
 
         def do_trad(p: Any) -> None:
             idx, ts = _index_traders(p, syms)
             trad.update(idx)
-            stamps.append(ts)
+            stamps["trader-signals"] = ts
 
         run("funnel-live", do_hot)
         run("sentiment", do_sent)
@@ -216,7 +222,19 @@ class CrowdSource:
             section["disclaimer"] = disclaimer  # verbatim, once
         if missing:
             section["missing"] = missing
-        # Oldest generated_at wins: the stalest endpoint (trader-signals, usually)
-        # makes the whole section stale, which is the honest label.
-        report = SourceReport(self.name, ok=True, as_of=_oldest(stamps), detail="; ".join(failures))
+        # Per-endpoint as_of, only for endpoints whose data is in this section,
+        # so the reader can see WHICH leg is old. None = endpoint sent no
+        # parseable generated_at (age unknown, not fresh).
+        legs = {ep: (_iso(d) if (d := _parse_ts(ts)) else None) for ep, ts in stamps.items()}
+        section["sources"] = legs
+        # Section as_of is the OLDEST leg consumed: one nineteen-day-old
+        # endpoint makes the whole section stale. That is the honest label.
+        as_of = _oldest(list(legs.values()))
+        now = _ev._now()
+        old = [ep for ep, ts in legs.items()
+               if ts and (now - _parse_ts(ts)).total_seconds() > self.max_age_seconds]
+        if old:
+            failures.append("stale: " + ", ".join(old))
+        report = SourceReport(self.name, ok=True, as_of=as_of, stale=bool(old),
+                              detail="; ".join(failures))
         return section, report
