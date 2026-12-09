@@ -3,6 +3,13 @@
 A separate process (the Hermes plugin, another repo) drives the desk through
 this module instead of importing it:
 
+    python -m vesper.desk_cli publish --symbols SPY,QQQ --limit 1 --json
+
+``publish`` is the default path: Arya posts autonomously. Compose, guard,
+post, write the ledger row, one command, no human tap and no pending row.
+The manual path below (compose -> approve / discard) is kept for when the
+owner wants to look first:
+
     python -m vesper.desk_cli compose --symbols SPY,QQQ --json
     python -m vesper.desk_cli approve --pending <id> --json
     python -m vesper.desk_cli discard --pending <id> --json
@@ -234,6 +241,130 @@ def cmd_approve(args: argparse.Namespace) -> Dict[str, Any]:
     return {"ok": True, "message_id": rec.message_id, "text": text}
 
 
+def _build_bundle(symbols: List[str]) -> Any:
+    from vesper.evidence import build_evidence
+
+    if _evidence_sources is not None:
+        return build_evidence(symbols, sources=_evidence_sources)
+    return build_evidence(symbols)
+
+
+async def _publish_one(desk: Any, rec: _RecordingTransport, symbol: str) -> Dict[str, Any]:
+    """Compose, guard, post and record ONE symbol.
+
+    Returns {"kind": "posted"|"skipped"|"failed", ...}. Never raises for a
+    handled outcome, so one bad symbol cannot abort the batch. Deliberately
+    does not go through ``propose``/``approve``: those create a pending row,
+    and the autonomous path must never leave one behind.
+    """
+    from ledger import Callout as LedgerCallout
+    from vesper.callouts import UngroundedCallout
+    from vesper.persona import render_callout_text
+
+    bundle = _build_bundle([symbol])
+    # A call built on nothing is worse than no call. Same gate as compose.
+    if not any(k in bundle.sections for k in EVIDENCE_KEYS):
+        return {"kind": "skipped", "symbol": symbol, "reason": "thin_evidence",
+                "detail": "No levels, flow, crowd or desk evidence."}
+
+    try:
+        callout = await desk.compose(bundle.to_dict())
+    except UngroundedCallout as exc:
+        return {"kind": "skipped", "symbol": symbol, "reason": "ungrounded",
+                "detail": "The model wrote numbers that are not in the evidence.",
+                "tokens": list(exc.tokens)}
+    except Exception as exc:
+        return {"kind": "skipped", "symbol": symbol, "reason": "model_failed",
+                "detail": _scrub(f"{type(exc).__name__}: {exc}")}
+
+    text = render_callout_text(callout)
+    rec.message_id = None
+    try:
+        msg_id = await rec.post_to_channel(text)
+    except Exception as exc:
+        # Nothing went out. Type name only: transport errors can carry the
+        # bot URL, which embeds the token.
+        return {"kind": "failed", "symbol": symbol, "error": "post_error",
+                "detail": f"Post to the channel failed ({type(exc).__name__}); nothing went out."}
+
+    try:
+        desk.store.publish(
+            LedgerCallout(
+                symbol=callout.symbol,
+                direction=callout.direction,
+                setup=callout.setup,
+                entry=callout.entry,
+                invalidation=callout.invalidation,
+                target=callout.target,
+                size_pct=callout.size_pct,
+                thesis=callout.thesis,
+                channel_msg_id=msg_id,
+            )
+        )
+    except Exception as exc:
+        # A posted call with no ledger row is the single worst state this
+        # system can reach: the public saw a call the scorecard will never
+        # grade. Surface it with the message id so a human can fix the row.
+        return {"kind": "failed", "symbol": symbol, "error": "post_failed",
+                "detail": _scrub("Posted to the channel but the ledger row was not written: "
+                                 f"{type(exc).__name__}: {exc}"),
+                "message_id": msg_id, "text": text}
+
+    return {"kind": "posted", "symbol": callout.symbol, "message_id": msg_id,
+            "text": text, "callout": asdict(callout)}
+
+
+def cmd_publish(args: argparse.Namespace) -> Dict[str, Any]:
+    symbols = _parse_symbols(args.symbols) or _parse_symbols(os.getenv("ARYA_SYMBOLS", ""))
+    if not symbols:
+        return {"ok": False, "error": "no_signal",
+                "detail": "No symbols given; pass --symbols or set ARYA_SYMBOLS."}
+    limit = max(1, int(args.limit))
+
+    # Refuse before spending a model call if the channel cannot be posted to.
+    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CALLOUT_CHANNEL_ID"):
+        if not _env_set(name):
+            return {"ok": False, "error": "not_configured", "detail": f"{name} is not set."}
+
+    rec = _RecordingTransport(_transport())
+    desk = _desk(_db_path(args.db), rec)
+
+    posted: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, Any]] = []
+    failed: List[Dict[str, Any]] = []
+
+    async def run() -> None:
+        went_out = 0
+        for sym in symbols:
+            if went_out >= limit:
+                break
+            res = await _publish_one(desk, rec, sym)
+            kind = res.pop("kind")
+            if kind == "posted":
+                posted.append(res)
+                went_out += 1
+            elif kind == "skipped":
+                skipped.append(res)
+            else:
+                failed.append(res)
+                # A post_failed DID go out publicly, so it counts toward the
+                # limit; a post_error did not.
+                if res.get("message_id"):
+                    went_out += 1
+
+    asyncio.run(run())
+
+    published_anything = bool(posted) or any(f.get("message_id") for f in failed)
+    if not published_anything:
+        return {"ok": False, "error": "nothing_publishable",
+                "detail": f"None of {', '.join(symbols)} produced a publishable call.",
+                "skipped": skipped, "failed": failed}
+    out: Dict[str, Any] = {"ok": True, "posted": posted, "skipped": skipped}
+    if failed:
+        out["failed"] = failed
+    return out
+
+
 def cmd_discard(args: argparse.Namespace) -> Dict[str, Any]:
     from vesper.callouts import PendingUnavailable
 
@@ -290,6 +421,11 @@ def _parser() -> argparse.ArgumentParser:
         sp.add_argument("--db", default=None, help="ledger path (default: ledger.default_db_path())")
         sp.add_argument("--json", action="store_true", help="accepted; output is always JSON")
         return sp
+
+    pub = add("publish")
+    pub.add_argument("--symbols", default=None, help="comma separated, tried in order")
+    pub.add_argument("--limit", type=int, default=1, help="max calls that go out (default 1)")
+    pub.set_defaults(func=cmd_publish)
 
     c = add("compose")
     c.add_argument("--symbols", default=None, help="comma separated, e.g. SPY,QQQ")

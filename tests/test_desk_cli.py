@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -225,6 +226,181 @@ class TestApproveDiscard(CliCase):
         self.assertNotIn("message_id", obj)
         status, _ = self.cli("status")
         self.assertEqual(status["pending"], 1)
+
+
+PRICES = {
+    "SPY": {"spot": 125.5, "flip": 120.0, "wall_above": 135.0},
+    "QQQ": {"spot": 225.5, "flip": 220.0, "wall_above": 235.0},
+    "IWM": {"spot": 325.5, "flip": 320.0, "wall_above": 335.0},
+}
+
+
+class PerSymbolSource:
+    """Levels for the symbols it knows, nothing (thin) for the rest."""
+
+    name = "levels"
+
+    def __init__(self, known=PRICES):
+        self.known, self.asked = known, []
+
+    def fetch(self, symbols):
+        self.asked.append(list(symbols))
+        data = {s: self.known[s] for s in symbols if s in self.known}
+        return data, SourceReport(self.name, ok=True)
+
+
+def grounded_reply(sym, **over):
+    p = PRICES[sym]
+    fields = dict(symbol=sym, entry=p["spot"], invalidation=p["flip"], target=p["wall_above"],
+                  thesis=f"Spot holds above the flip at {p['flip']}, risk is a close below it.")
+    fields.update(over)
+    return reply(**fields)
+
+
+class QueueModel:
+    def __init__(self, replies):
+        self.replies, self.calls = list(replies), 0
+
+    async def __call__(self, messages, **kw):
+        self.calls += 1
+        return self.replies.pop(0)
+
+
+class TestPublish(CliCase):
+    def setUp(self):
+        super().setUp()
+        os.environ.update(CHANNEL_ENV)
+        self.source = PerSymbolSource()
+        p = mock.patch.object(desk_cli, "_evidence_sources", [self.source])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def use_model(self, *replies):
+        self.model = QueueModel(replies)
+        p = mock.patch.object(desk_cli, "_model_caller", self.model)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def ledger_rows(self):
+        from ledger import CalloutStore
+        store = CalloutStore(Path(self.db))
+        try:
+            return store.all_calls()
+        finally:
+            store.close_db()
+
+    def pending_rows(self):
+        conn = sqlite3.connect(self.db)
+        try:
+            return conn.execute("SELECT COUNT(*) FROM pending").fetchone()[0]
+        except sqlite3.OperationalError:  # table never created
+            return 0
+        finally:
+            conn.close()
+
+    def test_single_symbol_publishes_once_and_writes_one_row(self):
+        self.use_model(grounded_reply("SPY"))
+        obj, code = self.cli("publish", "--symbols", "SPY")
+        self.assertEqual(code, 0)
+        self.assertTrue(obj["ok"], obj)
+        self.assertEqual(len(obj["posted"]), 1)
+        self.assertEqual(obj["posted"][0]["symbol"], "SPY")
+        self.assertEqual(obj["posted"][0]["message_id"], "m1")
+        self.assertEqual(obj["skipped"], [])
+        self.assertEqual(len(self.transport.posts), 1)
+        rows = self.ledger_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].channel_msg_id, "m1")
+
+    def test_middle_ungrounded_publishes_other_two(self):
+        self.use_model(grounded_reply("SPY"), grounded_reply("QQQ", target=999.75),
+                       grounded_reply("IWM"))
+        obj, _ = self.cli("publish", "--symbols", "SPY,QQQ,IWM", "--limit", "3")
+        self.assertTrue(obj["ok"], obj)
+        self.assertEqual([p["symbol"] for p in obj["posted"]], ["SPY", "IWM"])
+        self.assertEqual([(s["symbol"], s["reason"]) for s in obj["skipped"]],
+                         [("QQQ", "ungrounded")])
+        self.assertEqual(len(self.transport.posts), 2)
+        self.assertEqual(len(self.ledger_rows()), 2)
+
+    def test_evidence_is_built_per_symbol(self):
+        self.use_model(grounded_reply("SPY"), grounded_reply("QQQ"))
+        self.cli("publish", "--symbols", "SPY,QQQ", "--limit", "2")
+        self.assertEqual(self.source.asked, [["SPY"], ["QQQ"]])
+
+    def test_limit_one_publishes_only_the_first(self):
+        self.use_model(grounded_reply("SPY"), grounded_reply("QQQ"))
+        obj, _ = self.cli("publish", "--symbols", "SPY,QQQ", "--limit", "1")
+        self.assertEqual([p["symbol"] for p in obj["posted"]], ["SPY"])
+        self.assertEqual(self.model.calls, 1)
+        self.assertEqual(len(self.transport.posts), 1)
+
+    def test_default_limit_is_one(self):
+        self.use_model(grounded_reply("SPY"), grounded_reply("QQQ"))
+        obj, _ = self.cli("publish", "--symbols", "SPY,QQQ")
+        self.assertEqual(len(obj["posted"]), 1)
+
+    def test_limit_skips_past_refusals_to_find_a_post(self):
+        self.use_model(grounded_reply("QQQ"))
+        obj, _ = self.cli("publish", "--symbols", "TSLA,QQQ")
+        self.assertEqual([p["symbol"] for p in obj["posted"]], ["QQQ"])
+        self.assertEqual(obj["skipped"][0]["reason"], "thin_evidence")
+
+    def test_fully_thin_batch_is_nothing_publishable_with_no_post(self):
+        self.use_model()
+        obj, code = self.cli("publish", "--symbols", "TSLA,NVDA")
+        self.assertEqual(code, 0)
+        self.assertFalse(obj["ok"])
+        self.assertEqual(obj["error"], "nothing_publishable")
+        self.assertEqual([s["reason"] for s in obj["skipped"]], ["thin_evidence"] * 2)
+        self.assertEqual(self.model.calls, 0)
+        self.assertEqual(self.transport.posts, [])
+        self.assertEqual(self.ledger_rows(), [])
+
+    def test_publish_leaves_no_pending_rows(self):
+        self.use_model(grounded_reply("SPY"), grounded_reply("QQQ"))
+        obj, _ = self.cli("publish", "--symbols", "SPY,QQQ", "--limit", "2")
+        self.assertEqual(len(obj["posted"]), 2)
+        self.assertEqual(self.pending_rows(), 0)
+        status, _ = self.cli("status")
+        self.assertEqual(status["pending"], 0)
+        self.assertEqual(status["open"], 2)
+
+    def test_ledger_failure_goes_to_failed_and_batch_continues(self):
+        from ledger import CalloutStore
+        real = CalloutStore.publish
+        calls = {"n": 0}
+
+        def flaky(store, callout):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("disk full")
+            return real(store, callout)
+
+        self.use_model(grounded_reply("SPY"), grounded_reply("QQQ"))
+        with mock.patch("ledger.CalloutStore.publish", flaky):
+            obj, _ = self.cli("publish", "--symbols", "SPY,QQQ", "--limit", "2")
+        self.assertTrue(obj["ok"], obj)
+        self.assertEqual(obj["failed"][0]["symbol"], "SPY")
+        self.assertEqual(obj["failed"][0]["error"], "post_failed")
+        self.assertEqual(obj["failed"][0]["message_id"], "m1")
+        self.assertTrue(obj["failed"][0]["text"])
+        self.assertEqual([p["symbol"] for p in obj["posted"]], ["QQQ"])
+        self.assertEqual(len(self.ledger_rows()), 1)
+
+    def test_no_symbols_is_no_signal(self):
+        obj, _ = self.cli("publish")
+        self.assertEqual(obj["error"], "no_signal")
+
+    def test_no_bot_token_refuses_before_any_model_call(self):
+        os.environ.pop("TELEGRAM_BOT_TOKEN")
+        self.use_model(grounded_reply("SPY"))
+        obj, code = self.cli("publish", "--symbols", "SPY")
+        self.assertEqual(code, 0)
+        self.assertEqual(obj["error"], "not_configured")
+        self.assertIn("TELEGRAM_BOT_TOKEN", obj["detail"])
+        self.assertEqual(self.model.calls, 0)
+        self.assertEqual(self.transport.posts, [])
 
 
 class TestRecapStatus(CliCase):
